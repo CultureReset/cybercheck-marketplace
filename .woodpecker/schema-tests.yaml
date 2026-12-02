@@ -1,0 +1,25 @@
+# .github/workflows/test.yml: schema tests against PostgreSQL 16.
+# The repo's default branch is cybercheck-main, so that is the push branch here too.
+when:
+  - event: pull_request
+  - event: push
+    branch: cybercheck-main
+
+services:
+  - name: postgres
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+
+steps:
+  - name: schema tests
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    commands:
+      - |
+        for i in $(seq 1 60); do pg_isready -q && break; sleep 1; done
+        pg_isready
+      - ./tests/run_tests.sh
