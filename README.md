@@ -87,3 +87,7 @@ TEST_DB=mk_test ./tests/run_tests.sh
 ## License
 
 Proprietary. See `LICENSE`.
+
+## Running the catalog checks
+
+This branch contains [the catalog migration](migrations/001_catalog.sql) and [its PostgreSQL constraint tests](tests/run_tests.sh). The tests exercise database behavior. A consumer would need to supply the HTTP API, install flow, and user interface separately.
