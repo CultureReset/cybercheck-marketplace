@@ -1,89 +1,51 @@
-> **Status: an earlier attempt, not part of Ghost.** Migrations and tests only,
-> no service and no screen: the catalog (publishers, products, versions) for the
-> earlier app-store design. That role is now `store_items` and `store_versions` in
-> `gcr-api-clean`, which keeps the app-manifest v1 shape for app versions. That
-> schema (`contract/app-manifest.v1.json`) is not on this branch; it exists on the
-> `claude/modular-web-app-store-32zh3e` branch of this repo.
-
----
-
 # cybercheck-marketplace
 
-**The catalog.** This is Step 3 of the App Store foundation.
+**What it is.** The product-catalog database schema for an earlier "app store" design for CyberCheck, plus its constraint tests. **What it does.** One PostgreSQL migration creates a `marketplace` schema (publishers, products, versions, releases, and what each version declares), and a shell script checks 15 rules against a real database. **Status: partial / earlier attempt.** There is no service, API or screen. An older note in the repo says this role moved to `store_items` and `store_versions` in `gcr-api-clean`; I could not check that from here.
 
-The marketplace owns what products *exist*: publishers, products, versions,
-releases, and everything a version declares. It owns neither product source code
-nor installation state.
+## Where it fits
 
-| Concern | Owner |
+Part of the CyberCheck / A NEXT GENT app-store thinking (the VAPPS Store idea): the catalog says what products exist, while installation state, business data and product code live elsewhere (the earlier README names `cybercheck-core` and `cybercheck-data-schema` for the first two; neither is in this repo). Not wired into the Ghost box.
+
+## How it works
+
+`migrations/001_catalog.sql` defines:
+
+- Domains `marketplace.contract_id` (lowercase ids) and `marketplace.semver`.
+- Catalog tables: `publishers`, `categories`, `products`, `product_categories`, `product_versions`, `releases`.
+- What a version declares: `declared_permissions`, `declared_capabilities` (provides/requires), `declared_events` (emits/subscribes), `declared_surfaces` (dashboard, public, direct-url, settings, onboarding), `declared_bindings` (dataset, read or read-write), `runtime_requirements`, `install_requirements`, `pricing`.
+- `product_versions.manifest` stores the whole manifest as jsonb; the `declared_*` tables are meant to be derived from it at publish time (the deriving code is not in this repo).
+- A unique partial index `releases_one_current_per_channel` allows one current release per product and channel; a composite foreign key stops a release claiming another product's version.
+- Pricing check: `free` must have no amount or currency, priced models must have both.
+
+## What's inside
+
+| Path | Contents |
 |---|---|
-| What products *exist* | **this repo** |
-| What a business *has installed* | `cybercheck-core` |
-| Canonical business facts | `cybercheck-data-schema` |
-| Product source code | the product's own repo |
+| `migrations/001_catalog.sql` | the whole schema (about 190 lines) |
+| `tests/run_tests.sh` | rebuilds a database named by `TEST_DB` (default `mk_test`), applies migrations, seeds a publisher/product/two versions, runs 15 accept/reject cases |
+| `.github/workflows/test.yml` | GitHub Actions: Postgres 16 service, runs the tests on push to `cybercheck-main` and on pull requests |
+| `LICENSE` | proprietary, all rights reserved |
 
-
-
-<!-- branches:start -->
-## Branches
-
-*Read from GitHub on 2026-09-29. 4 branches.*
-
-- **Default branch on GitHub:** `cybercheck-main`. It does **not** yet have this README or the audit fixes; those are on `claude/repo-code-analysis-y4n1k7`, which contains every commit of `cybercheck-main` and more, so it can be fast-forwarded without losing anything.
-- **`claude/repo-code-analysis-y4n1k7`** is where the README audit, the screenshots and the fixes were made.
-- **2 other branches hold commits that `claude/repo-code-analysis-y4n1k7` does not have.** The newest is `claude/modular-web-app-store-32zh3e` (last commit 2026-08-29, 1 commit not in the work branch). Check those before assuming the work branch is the whole story.
-
-| Branch | Last commit | Not in the work branch | Last commit message |
-| --- | --- | --- | --- |
-| `claude/repo-code-analysis-y4n1k7` (work branch) | 2026-09-29 | - | this README and the audit fixes |
-| `claude/modular-web-app-store-32zh3e` | 2026-08-29 | 1 | feat(contract): Add the app manifest schema |
-| `claude/new-session-66c2e9` | 2026-08-26 | 2 | feat(marketplace): Vendor the Grok Build plugin |
-| `cybercheck-main` (default) | 2026-08-26 | 0 | feat(marketplace): Add the catalog schema |
-
-<!-- branches:end -->
-
-## Tables
-
-**Catalog** — `publishers`, `products`, `categories`, `product_categories`,
-`product_versions`, `releases`
-
-**What a version declares** — `declared_permissions`, `declared_capabilities`,
-`declared_events`, `declared_surfaces`, `declared_bindings`,
-`runtime_requirements`, `install_requirements`, `pricing`
-
-## Two decisions worth knowing
-
-**The manifest is stored whole, and also normalised.** `product_versions.manifest`
-is the jsonb source of truth, so a version is always reproducible and auditable.
-The `declared_*` tables are derived from it at publish time so the catalog is
-queryable — "which products want `menu.write`?" is a index scan, not a jsonb
-crawl across every version.
-
-**A product's channel points at exactly one current release.** The unique index is
-keyed on `(product_id, channel)`, not on the version. Two versions of the same
-product both claiming to be current stable is precisely the ambiguity this
-prevents, and `releases` carries a denormalised `product_id` with a composite
-foreign key back to `product_versions (id, product_id)` so it cannot drift from
-the version's real product.
-
-## Enforced, not documented
-
-- slugs must be lowercase contract ids; versions must be semver
-- a version cannot be published twice for one product
-- a release cannot claim a product its version does not belong to
-- surface kinds, capability and event directions are constrained enums
-- a `free` product must carry no price, and a priced product must carry an
-  amount and a currency
-
-## Tests
+## Run / deploy
 
 ```bash
 createdb mk_test
 TEST_DB=mk_test ./tests/run_tests.sh
 ```
+Needs `psql`, `createdb`, `dropdb` and a running PostgreSQL. I did not run it (no Postgres server here). Nothing to deploy. CI reads `PGHOST`, `PGUSER`, `PGPASSWORD` (the workflow sets throwaway values for the test container).
 
-15 cases, each asserting a specific rejection or success.
+## Last month
 
-## License
+No commits to the default branch since 2026-11-07; its last commit is 2026-09-29 (README refreshes). Three side branches got commits after the cutoff, all by CultureReset and not on `cybercheck-main`:
+- `docs/product-readme` (2026-11-28): README branch notes refreshed.
+- `ci/woodpecker` (2026-12-02): adds `.woodpecker/schema-tests.yaml`, a self-hosted Woodpecker CI pipeline mirroring the GitHub check because GitHub Actions was blocked.
+- `docs/repository-readme-overview` (2026-12-07): adds a short "Running the catalog checks" section to the README.
 
-Proprietary. See `LICENSE`.
+Other branches: `claude/modular-web-app-store-32zh3e` (adds the app manifest schema, 2026-08-29), `claude/new-session-66c2e9` (vendors the Grok Build plugin, 2026-08-26), `claude/repo-code-analysis-y4n1k7`.
+
+## Gaps and risks
+
+- Schema only: no publish code, no API, no UI; the manifest-to-`declared_*` derivation is described but not implemented here.
+- The manifest contract the validator relies on is only on another branch.
+- Likely superseded by the store tables in `gcr-api-clean` (per the earlier README, unverified here).
+- No secrets found. Seed ids in the tests are dummy values.
